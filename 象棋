@@ -1,0 +1,283 @@
+# 1. 建立專案
+npm create vite@latest xiangqi-web-mvp -- --template react-ts
+
+# 2. 進入目錄並安裝依賴
+cd xiangqi-web-mvp
+npm install
+
+# 3. 安裝 Tailwind CSS (推薦用於快速樣式)
+npm install -D tailwindcss postcss autoprefixer
+npx tailwindcss init -p
+// tailwind.config.js
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: [
+    "./index.html",
+    "./src/**/*.{js,ts,jsx,tsx}",
+  ],
+  theme: {
+    extend: {},
+  },
+  plugins: [],
+}
+/* src/index.css */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 自定義棋盤背景顏色和基礎字體 */
+body {
+  background-color: #f7f3e0; /* 淺黃色模擬木質棋盤 */
+}
+// src/types/chess.ts
+
+// 棋盤尺寸
+export const BOARD_ROWS = 10;
+export const BOARD_COLS = 9;
+
+// 玩家定義
+export type Player = 'red' | 'black';
+
+// 棋子類型定義
+export type PieceType = 
+    | '帥' | '將' // General
+    | '仕' | '士' // Advisor
+    | '相' | '象' // Elephant
+    | '俥' | '車' // Chariot
+    | '傌' | '馬' // Horse
+    | '炮' | '砲' // Cannon
+    | '兵' | '卒'; // Soldier
+
+// 棋子介面
+export interface Piece {
+  id: number;
+  type: PieceType;
+  owner: Player;
+}
+
+// 棋盤位置
+export type Position = [number, number]; // [row, col]
+
+// 棋盤狀態：一個 10x9 的二維陣列，包含 Piece 或 null
+export type BoardState = Array<Array<Piece | null>>;
+
+// 初始棋盤佈局 (僅定義非空位置)
+// Row 0-4: Black side; Row 5: River; Row 6-9: Red side
+let pieceIdCounter = 0;
+const createPiece = (type: PieceType, owner: Player): Piece => ({
+    id: pieceIdCounter++,
+    type,
+    owner,
+});
+
+export const INITIAL_BOARD_SETUP: BoardState = Array(BOARD_ROWS).fill(null).map((_, row) => 
+  Array(BOARD_COLS).fill(null).map((_, col) => {
+    // ----------------- 黑方 (Black) -----------------
+    if (row === 0) {
+      if (col === 0 || col === 8) return createPiece('車', 'black');
+      if (col === 1 || col === 7) return createPiece('馬', 'black');
+      if (col === 2 || col === 6) return createPiece('象', 'black');
+      if (col === 3 || col === 5) return createPiece('士', 'black');
+      if (col === 4) return createPiece('將', 'black');
+    }
+    if (row === 2) {
+      if (col === 1 || col === 7) return createPiece('砲', 'black');
+    }
+    if (row === 3) {
+      if (col === 0 || col === 2 || col === 4 || col === 6 || col === 8) return createPiece('卒', 'black');
+    }
+    
+    // ----------------- 紅方 (Red) -----------------
+    if (row === 9) {
+      if (col === 0 || col === 8) return createPiece('車', 'red');
+      if (col === 1 || col === 7) return createPiece('馬', 'red');
+      if (col === 2 || col === 6) return createPiece('相', 'red');
+      if (col === 3 || col === 5) return createPiece('仕', 'red');
+      if (col === 4) return createPiece('帥', 'red');
+    }
+    if (row === 7) {
+      if (col === 1 || col === 7) return createPiece('炮', 'red');
+    }
+    if (row === 6) {
+      if (col === 0 || col === 2 || col === 4 || col === 6 || col === 8) return createPiece('兵', 'red');
+    }
+
+    return null;
+  })
+);
+// src/components/Piece.tsx
+
+import React from 'react';
+import { Piece } from '../types/chess';
+
+interface PieceProps {
+  piece: Piece;
+}
+
+const PieceComponent: React.FC<PieceProps> = ({ piece }) => {
+  // 根據 owner 決定顏色和樣式
+  const baseStyle = "w-full h-full flex items-center justify-center rounded-full border-2 font-bold cursor-pointer transition-all duration-150";
+  
+  const colorStyle = piece.owner === 'red' 
+    ? "bg-red-700 text-white border-red-900 shadow-lg" 
+    : "bg-gray-800 text-white border-gray-900 shadow-lg";
+
+  return (
+    <div className={`${baseStyle} ${colorStyle}`} style={{ fontSize: '1.25rem' }}>
+      {piece.type}
+    </div>
+  );
+};
+
+export default PieceComponent;
+// src/components/Board.tsx
+
+import React from 'react';
+import { BoardState, BOARD_ROWS, BOARD_COLS, Position, Piece } from '../types/chess';
+import PieceComponent from './Piece';
+
+interface BoardProps {
+  board: BoardState;
+  selectedPos: Position | null;
+  onCellClick: (row: number, col: number) => void;
+}
+
+const Board: React.FC<BoardProps> = ({ board, selectedPos, onCellClick }) => {
+  const isSelected = (row: number, col: number) => 
+    selectedPos && selectedPos[0] === row && selectedPos[1] === col;
+
+  return (
+    <div className="flex justify-center p-4">
+      {/* 棋盤容器 */}
+      <div 
+        className="grid bg-yellow-900 border-2 border-black relative"
+        style={{
+          gridTemplateColumns: `repeat(${BOARD_COLS}, 1fr)`,
+          gridTemplateRows: `repeat(${BOARD_ROWS}, 1fr)`,
+          width: '540px', // 9 cols * 60px
+          height: '600px', // 10 rows * 60px
+        }}
+      >
+        {/* 楚河漢界 (River) 橫線 - 位於第 4 和第 5 行之間 */}
+        <div className="absolute left-0 right-0 h-px bg-black" style={{ top: '50%' }}>
+          <span className="absolute left-1/4 transform -translate-x-1/2 -top-3 text-sm font-serif text-gray-800">楚河</span>
+          <span className="absolute right-1/4 transform translate-x-1/2 -top-3 text-sm font-serif text-gray-800">漢界</span>
+        </div>
+        
+        {/* 渲染格子和棋子 */}
+        {Array(BOARD_ROWS * BOARD_COLS).fill(0).map((_, index) => {
+          const row = Math.floor(index / BOARD_COLS);
+          const col = index % BOARD_COLS;
+          const piece: Piece | null = board[row][col];
+          const isCurrentSelected = isSelected(row, col);
+
+          // 繪製棋盤線條：使用 Tailwind CSS border
+          const borderStyle = "border-gray-600";
+          
+          return (
+            <div
+              key={index}
+              className={`p-1 flex items-center justify-center 
+                ${borderStyle} 
+                ${row < BOARD_ROWS - 1 ? 'border-b' : ''} 
+                ${col < BOARD_COLS - 1 ? 'border-r' : ''}
+                ${isCurrentSelected ? 'bg-yellow-400/50' : ''}
+                `}
+              style={{ width: '60px', height: '60px' }}
+              onClick={() => onCellClick(row, col)}
+            >
+              {piece && <PieceComponent piece={piece} />}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+export default Board;
+// src/App.tsx
+
+import React, { useState } from 'react';
+import Board from './components/Board';
+import { INITIAL_BOARD_SETUP, BoardState, Player, Position } from './types/chess';
+import './App.css'; // 確保引入 Tailwind 樣式
+
+function App() {
+  const [boardState, setBoardState] = useState<BoardState>(INITIAL_BOARD_SETUP);
+  const [currentPlayer, setCurrentPlayer] = useState<Player>('red'); // 紅方先手
+  const [selectedPosition, setSelectedPosition] = useState<Position | null>(null);
+
+  // -----------------------------------------------------------------
+  // TODO: 這裡將是您未來實現移動邏輯的地方
+  // -----------------------------------------------------------------
+
+  const handleCellClick = (row: number, col: number) => {
+    const clickedPiece = boardState[row][col];
+    const clickedPos: Position = [row, col];
+
+    // 情況 1: 未選中棋子，點擊了當前玩家的棋子 -> 選中
+    if (!selectedPosition && clickedPiece && clickedPiece.owner === currentPlayer) {
+      setSelectedPosition(clickedPos);
+      console.log(`Selected piece: ${clickedPiece.type} at ${row}, ${col}`);
+      
+      // TODO: 在這裡呼叫一個函數，獲取該棋子的所有合法移動，並高亮顯示。
+
+    } 
+    
+    // 情況 2: 已選中棋子，點擊了目標位置 -> 嘗試移動/吃子
+    else if (selectedPosition) {
+      const [startRow, startCol] = selectedPosition;
+      const pieceToMove = boardState[startRow][startCol];
+
+      if (!pieceToMove) { // 不應該發生
+        setSelectedPosition(null);
+        return;
+      }
+      
+      // 這裡需要加入複雜的移動規則判斷
+      // if (isMoveValid(pieceToMove, selectedPosition, clickedPos, boardState)) {
+          // TODO: 實作移動邏輯
+          
+          // 暫時的假移動 (未經規則判斷)
+          const newBoardState = boardState.map(r => [...r]);
+          newBoardState[row][col] = pieceToMove; // 移動到新位置
+          newBoardState[startRow][startCol] = null; // 清空舊位置
+          
+          setBoardState(newBoardState);
+          setCurrentPlayer(currentPlayer === 'red' ? 'black' : 'red'); // 切換玩家
+          setSelectedPosition(null);
+
+          console.log(`Moved ${pieceToMove.type} from ${startRow},${startCol} to ${row},${col}`);
+      // } else {
+          // console.log("Invalid move.");
+      // }
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col items-center py-8">
+      <h1 className="text-4xl font-serif mb-4">網頁中國象棋</h1>
+      <div className="text-xl mb-6">當前回合：<span className={`font-bold ${currentPlayer === 'red' ? 'text-red-700' : 'text-gray-800'}`}>{currentPlayer === 'red' ? '紅方' : '黑方'}</span></div>
+      
+      <Board 
+        board={boardState} 
+        selectedPos={selectedPosition} 
+        onCellClick={handleCellClick}
+      />
+      
+      <button 
+        className="mt-6 px-6 py-2 bg-gray-200 hover:bg-gray-300 rounded-md"
+        onClick={() => {
+            setBoardState(INITIAL_BOARD_SETUP);
+            setCurrentPlayer('red');
+            setSelectedPosition(null);
+        }}
+      >
+        重新開始
+      </button>
+    </div>
+  );
+}
+
+export default App;
